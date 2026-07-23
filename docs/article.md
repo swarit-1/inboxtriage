@@ -154,8 +154,8 @@ A few other firsts and takeaways:
 ## Link to App or Repo
 
 Source (Lambda handler, prompt templates, SAM infra, tests, and a
-zero-AWS local runner): **[github.com/&lt;you&gt;/inboxtriage](https://github.com/)**
-*(replace with your public repo URL)*.
+zero-AWS local runner):
+**[github.com/swarit-1/inboxtriage](https://github.com/swarit-1/inboxtriage)**.
 
 Run the whole pipeline on sample mail with no AWS account — `make preview` writes
 the exact HTML brief the agent produces.

@@ -38,7 +38,7 @@ class Message:
     sender: str
     sender_email: str
     subject: str
-    snippet: str  # first ~500 chars of the body, plain text
+    snippet: str  # first ~1500 chars of the body, plain text
     received_at: datetime
     to_me: bool = True  # was the mailbox owner a direct recipient?
     from_me: bool = False  # did the mailbox owner send this? (for stale detection)

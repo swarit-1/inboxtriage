@@ -33,8 +33,13 @@ def classify_one(llm: LLMClient, msg: Message) -> Triaged:
         raw = llm.complete(system, user, max_tokens=200)
         data = extract_json(raw)
         category = Category.coerce(str(data.get("category", "")))
-        priority = int(data.get("priority", 0)) if category is Category.REPLY_TODAY else 0
-        priority = max(0, min(100, priority))
+        # A bad priority value must not demote an otherwise-valid category —
+        # keep the verdict and fall back to priority 0.
+        try:
+            priority = int(data.get("priority", 0))
+        except (TypeError, ValueError):
+            priority = 0
+        priority = max(0, min(100, priority)) if category is Category.REPLY_TODAY else 0
         reason = str(data.get("reason", ""))[:120]
     except Exception:  # noqa: BLE001 — never let one bad email kill the run
         log.warning("classification failed for %s; defaulting to FYI", msg.id, exc_info=True)

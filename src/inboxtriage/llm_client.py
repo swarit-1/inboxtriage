@@ -87,14 +87,28 @@ def extract_json(text: str) -> dict | list:
     )
     if start == -1:
         raise ValueError(f"no JSON found in model output: {text[:120]!r}")
-    # Walk to the matching close by scanning bracket depth.
+    # Walk to the matching close by scanning bracket depth, ignoring brackets
+    # that appear inside JSON string literals (e.g. {"reason": "use } here"}).
     open_ch = text[start]
     close_ch = "}" if open_ch == "{" else "]"
     depth = 0
+    in_str = False
+    escaped = False
     for i in range(start, len(text)):
-        if text[i] == open_ch:
+        ch = text[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == open_ch:
             depth += 1
-        elif text[i] == close_ch:
+        elif ch == close_ch:
             depth -= 1
             if depth == 0:
                 return json.loads(text[start : i + 1])

@@ -14,6 +14,7 @@ downstream knows or cares where mail came from.
 from __future__ import annotations
 
 import email
+import email.header
 import email.utils
 import imaplib
 import logging
@@ -60,15 +61,34 @@ def _plain_snippet(msg: EmailMessage, limit: int = 1500) -> str:
 def _parse_date(raw: str | None) -> datetime:
     if not raw:
         return datetime.now(timezone.utc)
-    dt = email.utils.parsedate_to_datetime(raw)
+    try:
+        dt = email.utils.parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        # A malformed Date header must not abort the run; treat as "just now"
+        # so the message is still triaged rather than dropped.
+        return datetime.now(timezone.utc)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
 
 
+def _decode_header(raw: str | None) -> str:
+    """Decode RFC 2047 encoded-words (=?UTF-8?B?…?=) into readable text."""
+    if not raw:
+        return ""
+    try:
+        parts = email.header.decode_header(raw)
+    except Exception:  # noqa: BLE001 — an undecodable header is shown raw
+        return raw
+    return "".join(
+        data.decode(charset or "utf-8", "replace") if isinstance(data, bytes) else data
+        for data, charset in parts
+    )
+
+
 def _addr(raw: str | None) -> tuple[str, str]:
     name, addr = email.utils.parseaddr(raw or "")
-    return (name or addr, addr.lower())
+    return (_decode_header(name) or addr, addr.lower())
 
 
 # --------------------------------------------------------------------------- #
@@ -96,14 +116,19 @@ class ImapSource:
                 return out
             uids = data[0].split()
             for uid in uids:
-                typ, raw = conn.fetch(uid, "(RFC822)")
-                if typ != "OK" or not raw or not raw[0]:
-                    continue
-                parsed = email.message_from_bytes(raw[0][1])
-                received = _parse_date(parsed.get("Date"))
-                if received < since:
-                    continue
-                out.append(self._to_message(uid.decode(), parsed, received, owner_email))
+                # One malformed message must never abort the whole fetch — skip
+                # it (with a log line) and keep going.
+                try:
+                    typ, raw = conn.fetch(uid, "(RFC822)")
+                    if typ != "OK" or not raw or not raw[0]:
+                        continue
+                    parsed = email.message_from_bytes(raw[0][1])
+                    received = _parse_date(parsed.get("Date"))
+                    if received < since:
+                        continue
+                    out.append(self._to_message(uid.decode(), parsed, received, owner_email))
+                except Exception:  # noqa: BLE001
+                    log.warning("skipping unparsable message uid=%s", uid, exc_info=True)
         finally:
             try:
                 conn.logout()
@@ -125,7 +150,7 @@ class ImapSource:
             thread_id=thread_id.strip(),
             sender=sender_name,
             sender_email=sender_email,
-            subject=parsed.get("Subject", "(no subject)"),
+            subject=_decode_header(parsed.get("Subject")) or "(no subject)",
             snippet=_plain_snippet(parsed),
             received_at=received,
             to_me=owner_email.lower() in to_field,

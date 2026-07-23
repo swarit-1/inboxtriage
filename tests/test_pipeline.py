@@ -58,6 +58,11 @@ def test_extract_json_tolerates_fences_and_prose():
         extract_json("no json here")
 
 
+def test_extract_json_ignores_braces_inside_strings():
+    assert extract_json('{"reason": "use the } brace"}') == {"reason": "use the } brace"}
+    assert extract_json('{"a": "esc \\" and }"}') == {"a": 'esc " and }'}
+
+
 def test_classifier_defaults_to_fyi_on_bad_json():
     llm = ScriptedClient(lambda s, u: "the model rambled and returned no json")
     t = classifier.classify_one(llm, _msg("m1", "Hi", "hello"))
@@ -69,6 +74,44 @@ def test_classifier_parses_reply_today_and_clamps_priority():
     t = classifier.classify_one(llm, _msg("m2", "Urgent", "please reply"))
     assert t.category is Category.REPLY_TODAY
     assert t.priority == 100  # clamped to 0..100
+
+
+def test_classifier_keeps_category_when_priority_unparseable():
+    llm = ScriptedClient(
+        lambda s, u: json.dumps({"category": "Reply Today", "priority": "high", "reason": "x"})
+    )
+    t = classifier.classify_one(llm, _msg("m3", "Hi", "hello"))
+    assert t.category is Category.REPLY_TODAY  # verdict kept, not demoted to FYI
+    assert t.priority == 0  # bad priority falls back to 0
+
+
+def test_imap_header_parsing_is_robust():
+    """Malformed Date headers fall back instead of raising, and RFC 2047
+    encoded subjects/senders are decoded for the brief."""
+    from inboxtriage.email_source import _decode_header, _parse_date
+
+    assert _parse_date("not a date").tzinfo is not None  # falls back to now()
+    assert _decode_header("=?UTF-8?B?UsO8Y2tmcmFnZQ==?=") == "Rückfrage"
+    assert _decode_header("plain subject") == "plain subject"
+
+
+def test_imap_to_message_decodes_encoded_headers():
+    import email as email_mod
+
+    from inboxtriage.email_source import ImapSource, _parse_date
+
+    raw = (
+        b"From: =?UTF-8?B?SsO8cmdlbg==?= <j@x.de>\r\n"
+        b"To: me@x.com\r\n"
+        b"Subject: =?UTF-8?B?UsO8Y2tmcmFnZSB6dW0gVmVydHJhZw==?=\r\n"
+        b"Date: Tue, 21 Jul 2026 22:00:00 +0000\r\n"
+        b"Message-ID: <abc@x.de>\r\n\r\nHallo"
+    )
+    parsed = email_mod.message_from_bytes(raw)
+    m = ImapSource._to_message("1", parsed, _parse_date(parsed.get("Date")), "me@x.com")
+    assert m.subject == "Rückfrage zum Vertrag"
+    assert m.sender == "Jürgen"
+    assert m.to_me is True
 
 
 def test_stale_detection_flags_owner_last_message():
