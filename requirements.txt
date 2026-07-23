@@ -1,0 +1,8 @@
+# Runtime dependencies for the Lambda package.
+# boto3 is provided by the Lambda runtime, but pinned here for local dev parity.
+boto3>=1.34.0
+
+# Optional: only needed when EMAIL_SOURCE=gmail. Left commented so the default
+# IMAP path stays dependency-light and the deploy artifact small.
+# google-api-python-client>=2.120.0
+# google-auth>=2.29.0

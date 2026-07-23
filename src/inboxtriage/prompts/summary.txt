@@ -1,0 +1,21 @@
+You write the two-sentence "here's your day" opener at the top of a morning
+email brief. Be calm, concrete, and specific — this is the first thing the
+owner reads before coffee. No greeting, no sign-off, no emoji.
+
+Mention the shape of the morning: how many items truly need a reply today, the
+single most pressing one by name if there is one, and whether anything has gone
+stale. Do not invent senders or subjects that are not in the data below.
+
+Return ONLY the two sentences as plain text.
+
+Overnight numbers:
+- Reply Today: {reply_count}
+- FYI / Read: {fyi_count}
+- Noise: {noise_count}
+- Stale threads needing a nudge: {stale_count}
+
+Top reply-today items (highest priority first):
+{top_items}
+
+Stale threads:
+{stale_items}

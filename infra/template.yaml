@@ -1,0 +1,142 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  InboxTriage — an always-on email triage & morning-brief agent.
+  EventBridge Scheduler -> Lambda -> (Bedrock, DynamoDB, SES).
+
+Parameters:
+  BriefFrom:
+    Type: String
+    Description: SES-verified sender address for the morning brief.
+  BriefTo:
+    Type: String
+    Description: Where the brief is delivered (the mailbox owner).
+  ScheduleExpression:
+    Type: String
+    Default: "cron(0 6 * * ? *)"
+    Description: When the agent wakes up. Default 06:00 UTC daily.
+  BedrockModelId:
+    Type: String
+    Default: "amazon.nova-lite-v1:0"
+  EmailSource:
+    Type: String
+    Default: "imap"
+    AllowedValues: [imap, gmail]
+  EmailSecretName:
+    Type: String
+    Default: "inboxtriage/email"
+    Description: Secrets Manager secret holding email credentials/token.
+  StaleAfterDays:
+    Type: String
+    Default: "3"
+
+Globals:
+  Function:
+    Timeout: 120
+    MemorySize: 512
+    Runtime: python3.12
+
+Resources:
+  # --- State table: dedup + checkpoint + run history -------------------
+  TriageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: inboxtriage
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  # --- The agent orchestrator -----------------------------------------
+  TriageFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: inboxtriage-agent
+      CodeUri: ../src/
+      Handler: inboxtriage.handler.handler
+      Description: Fetch -> classify -> stale-detect -> draft -> assemble -> send.
+      Environment:
+        Variables:
+          BRIEF_FROM: !Ref BriefFrom
+          BRIEF_TO: !Ref BriefTo
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          EMAIL_SOURCE: !Ref EmailSource
+          EMAIL_SECRET_NAME: !Ref EmailSecretName
+          STALE_AFTER_DAYS: !Ref StaleAfterDays
+          DDB_TABLE: !Ref TriageTable
+          DRAFT_ONLY: "true"
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TriageTable
+        - Statement:
+            - Sid: BedrockInvoke
+              Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:Converse
+              Resource: "*"
+            - Sid: SesSend
+              Effect: Allow
+              Action:
+                - ses:SendEmail
+              Resource: "*"
+            - Sid: ReadEmailSecret
+              Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource:
+                - !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${EmailSecretName}*"
+
+  # --- The autonomous trigger -----------------------------------------
+  # EventBridge Scheduler invokes the Lambda directly on a cron. This is the
+  # only invocation path — there is no manual/button trigger by design.
+  MorningSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: inboxtriage-morning
+      Description: Wakes InboxTriage before the workday to build the brief.
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      ScheduleExpression: !Ref ScheduleExpression
+      ScheduleExpressionTimezone: "UTC"
+      State: ENABLED
+      Target:
+        Arn: !GetAtt TriageFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-triage
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt TriageFunction.Arn
+
+Outputs:
+  FunctionName:
+    Value: !Ref TriageFunction
+  TableName:
+    Value: !Ref TriageTable
+  ScheduleName:
+    Value: !Ref MorningSchedule

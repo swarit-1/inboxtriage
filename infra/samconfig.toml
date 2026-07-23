@@ -1,0 +1,20 @@
+# SAM CLI configuration. Fill in the parameter values (or pass --parameter-overrides
+# on the command line) and run:  sam build && sam deploy
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "inboxtriage"
+resolve_s3 = true
+capabilities = "CAPABILITY_IAM"
+region = "us-east-1"
+confirm_changeset = true
+# Replace the address values below before your first deploy.
+parameter_overrides = [
+  "BriefFrom=you@your-verified-domain.com",
+  "BriefTo=you@your-inbox.com",
+  "EmailSource=imap",
+  "EmailSecretName=inboxtriage/email",
+  "BedrockModelId=amazon.nova-lite-v1:0",
+  "ScheduleExpression=cron(0 6 * * ? *)",
+  "StaleAfterDays=3",
+]

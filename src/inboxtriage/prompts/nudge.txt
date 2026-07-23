@@ -1,0 +1,13 @@
+A conversation has gone quiet and the mailbox owner appears to owe the next
+reply. Write a single short, friendly nudge line the owner could send to
+revive it — think one sentence, low-pressure, easy to send as-is.
+
+Do not fabricate specifics. If a detail is needed, use a [bracketed placeholder].
+
+Return ONLY the one-line nudge.
+
+Thread subject: {subject}
+Other party: {other_party}
+Days since last activity: {days_idle}
+Last message preview:
+{snippet}
